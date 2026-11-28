@@ -16,8 +16,7 @@ import java.time.LocalDateTime;
 public class ParticipationResponse {
     private Long participationId;
     private Long memberId;
-    private String nickname;    // 💡 nickname으로 변경
-    private String email;       // 💡 memberEmail 대신 단순하게 email
+    private String nickname;
     private String status;
     private String joinReason;
     private String role;
@@ -30,7 +29,6 @@ public class ParticipationResponse {
                 .participationId(participation.getId())
                 .memberId(m.getId())
                 .nickname(m.getNickname()) // 💡 getName() -> getNickname()
-                .email(m.getEmail())
                 .status(participation.getStatus().name())
                 .joinReason(participation.getJoinReason())
                 .appliedAt(participation.getCreatedAt())
