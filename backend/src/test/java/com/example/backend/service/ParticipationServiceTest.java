@@ -256,37 +256,117 @@ class ParticipationServiceTest {
 
     }
 
-    @Test
-    @DisplayName("타인의 participationId로 취소하면 예외가 발생하고 상태는 그대로다")
-    void cancel_fail_notOwner_noStateChange() {
-        Member a = Member.builder().id(2L).nickname("a").build();
+    @Nested
+    @DisplayName("참여 취소 (cancelParticipation)")
+    class CancelParticipation {
 
-        Participation myParticipation = Participation.builder()
-                .member(applicant)
-                .meetingPost(meetingPost)
-                .status(ParticipationStatus.APPLIED)
-                .build();
+        private Participation givenMyParticipation(ParticipationStatus status) {
+            Participation p = Participation.builder()
+                    .member(applicant)
+                    .meetingPost(meetingPost)
+                    .status(status)
+                    .build();
+            ReflectionTestUtils.setField(p, "id", 501L);
 
-        Participation other = Participation.builder()
-                .member(a)
-                .meetingPost(meetingPost)
-                .status(ParticipationStatus.APPLIED)
-                .build();
+            given(participationRepository.findMeetingPostIdById(501L)).willReturn(Optional.of(100L));
+            given(meetingPostRepository.findByIdForUpdate(100L)).willReturn(Optional.of(meetingPost));
+            given(participationRepository.findByIdForUpdate(501L)).willReturn(Optional.of(p));
+            return p;
+        }
 
-        ReflectionTestUtils.setField(myParticipation, "id", 501L);
-        ReflectionTestUtils.setField(other, "id", 502L);
 
-        // given
-        given(participationRepository.findMeetingPostIdById(502L)).willReturn(Optional.of(100L));
-        given(meetingPostRepository.findByIdForUpdate(100L)).willReturn(Optional.of(meetingPost));
-        given(participationRepository.findByIdForUpdate(502L)).willReturn(Optional.of(other));
 
-        // when & then
-        // 1) 1번 멤버가 502번 participationId로 cancelParticipation을 호출하면 예외가 발생해야 한다
-        assertThatThrownBy(() -> participationService.cancelParticipation(502L, 1L))
-                .isInstanceOf(CustomException.class);
-        // 2) 예외 후 myParticipation, other 둘 다 status가 APPLIED 그대로인지 확인
-        assertThat(myParticipation.getStatus()).isEqualTo(ParticipationStatus.APPLIED);
-        assertThat(other.getStatus()).isEqualTo(ParticipationStatus.APPLIED);
+        @Test
+        @DisplayName("신청 상태(APPLIED)에서 취소하면 CANCELLED가 되고 모임 인원은 그대로다")
+        void cancel_success_applied_noCapacityChange() {
+            // given
+            // 인원 3으로 설정, 내 참가(501, applicant, APPLIED) 생성, 위 stub 3개
+            ReflectionTestUtils.setField(meetingPost, "currentParticipants", 3);
+            Participation p = givenMyParticipation(ParticipationStatus.APPLIED);
+
+            // when
+            participationService.cancelParticipation(501L, 1L);
+
+            // then
+            // myParticipation 상태가 CANCELLED, 인원이 여전히 3
+            assertThat(p.getStatus()).isEqualTo(ParticipationStatus.CANCELLED);
+            assertThat(meetingPost.getCurrentParticipants()).isEqualTo(3);
+        }
+
+        @Test
+        @DisplayName("승인 상태(ACCEPTED)에서 취소하면 CANCELLED가 되고 모임 인원이 1 줄어든다")
+        void cancel_success_accepted_decreasesParticipants() {
+            // given
+            // 인원 3으로 설정, 내 참가(501, applicant, ACCEPTED) 생성, 위 stub 3개
+            ReflectionTestUtils.setField(meetingPost, "currentParticipants", 3);
+            Participation p = givenMyParticipation(ParticipationStatus.ACCEPTED);
+
+            // when
+            participationService.cancelParticipation(501L, 1L);
+
+            // then
+            // 상태가 CANCELLED, 인원이 3에서 2로 감소
+            assertThat(p.getStatus()).isEqualTo(ParticipationStatus.CANCELLED);
+            assertThat(meetingPost.getCurrentParticipants()).isEqualTo(2);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"CANCELLED", "REJECTED"})
+        @DisplayName("이미 취소했거나 거절된 신청을 취소하면 ALREADY_PROCESSED_PARTICIPATION 예외가 발생한다")
+        void cancel_fail_alreadyProcessed(String statusName) {
+            // given
+            ParticipationStatus status = ParticipationStatus.valueOf(statusName);
+            ReflectionTestUtils.setField(meetingPost, "currentParticipants", 3);
+            Participation p = givenMyParticipation(status);
+
+            // when & then
+            // 예외 발생
+            assertThatThrownBy(() -> participationService.cancelParticipation(501L, 1L))
+                    .isInstanceOf(CustomException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.ALREADY_PROCESSED_PARTICIPATION);
+
+            // then (상태가 그대로인지, 인원도 그대로인지)
+            assertThat(p.getStatus()).isEqualTo(status);
+            assertThat(meetingPost.getCurrentParticipants()).isEqualTo(3);
+        }
+
+        @Test
+        @DisplayName("타인의 participationId로 취소하면 예외가 발생하고 상태는 그대로다")
+        void cancel_fail_notOwner_noStateChange() {
+            Member a = Member.builder().id(2L).nickname("a").build();
+
+            Participation myParticipation = Participation.builder()
+                    .member(applicant)
+                    .meetingPost(meetingPost)
+                    .status(ParticipationStatus.APPLIED)
+                    .build();
+
+            Participation other = Participation.builder()
+                    .member(a)
+                    .meetingPost(meetingPost)
+                    .status(ParticipationStatus.APPLIED)
+                    .build();
+
+            ReflectionTestUtils.setField(myParticipation, "id", 501L);
+            ReflectionTestUtils.setField(other, "id", 502L);
+
+            // given
+            given(participationRepository.findMeetingPostIdById(502L)).willReturn(Optional.of(100L));
+            given(meetingPostRepository.findByIdForUpdate(100L)).willReturn(Optional.of(meetingPost));
+            given(participationRepository.findByIdForUpdate(502L)).willReturn(Optional.of(other));
+
+            // when & then
+            // 1) 1번 멤버가 502번 participationId로 cancelParticipation을 호출하면 예외가 발생해야 한다
+            assertThatThrownBy(() -> participationService.cancelParticipation(502L, 1L))
+                    .isInstanceOf(CustomException.class);
+            // 2) 예외 후 myParticipation, other 둘 다 status가 APPLIED 그대로인지 확인
+            assertThat(myParticipation.getStatus()).isEqualTo(ParticipationStatus.APPLIED);
+            assertThat(other.getStatus()).isEqualTo(ParticipationStatus.APPLIED);
+        }
+
     }
+
+
+
+
 }
