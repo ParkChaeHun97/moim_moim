@@ -1,34 +1,29 @@
 package com.example.backend.controller;
 
-import com.example.backend.common.exception.CustomException;
-import com.example.backend.common.exception.ErrorCode;
+
 import com.example.backend.dto.RegisterRequest;
 import com.example.backend.dto.TokenResponseDto;
-import com.example.backend.entity.Member;
 import com.example.backend.service.AuthService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Map;
-import java.util.Optional;
 
-import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
-
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf; // CSRF 추가
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -62,6 +57,28 @@ class AuthControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.message").value("회원가입이 완료되었습니다!"));
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a", "가 나", " 홍길동", "abcdefghijk", "닉네임!", "a b"})
+    @DisplayName("닉네임이 형식(공백 없이 한글·영문·숫자 2~10자)에 맞지 않으면 400을 반환한다")
+    @WithMockUser
+    void register_api_fail_invalidNicknameFormat(String nickname) throws Exception {
+        RegisterRequest request = RegisterRequest.builder()
+                .email("test@test.com")
+                .password("password123")
+                .nickname(nickname)
+                .build();
+
+        mockMvc.perform(post("/api/auth/register")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(authService);   // 검증에서 걸러져서 서비스까지 가지 않아야 함
+
+    }
+
 
     @Test
     @WithMockUser
