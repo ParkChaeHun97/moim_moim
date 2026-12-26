@@ -14,7 +14,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "member")
+@Table(name = "member",
+        uniqueConstraints = @UniqueConstraint(name = "uk_member_nickname", columnNames = "nickname"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor

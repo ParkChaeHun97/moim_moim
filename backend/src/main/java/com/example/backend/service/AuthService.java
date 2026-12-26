@@ -12,6 +12,7 @@ import com.example.backend.repository.RegionRepository;
 import com.example.backend.repository.TokenRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,11 +54,24 @@ public class AuthService {
             throw new CustomException(ErrorCode.DUPLICATE_EMAIL);
         }
 
+         if (memberRepository.existsByNicknameIgnoreCase(request.getNickname())) {
+            throw new CustomException(ErrorCode.DUPLICATE_NICKNAME);
+        }
+
         Region region = regionRepository.findById(request.getRegionId())
                 .orElseThrow(() -> new CustomException(ErrorCode.REGION_NOT_FOUND));
         Member member = Member.createNewMember(request, passwordEncoder.encode(request.getPassword()), region);
 
-        memberRepository.save(member);
+        try {
+            memberRepository.saveAndFlush(member);
+        } catch (DataIntegrityViolationException e) {
+            String msg = String.valueOf(e.getMostSpecificCause().getMessage()).toLowerCase();
+            if (msg.contains("uk_member_nickname")) {
+                throw new CustomException(ErrorCode.DUPLICATE_NICKNAME);
+            }
+            throw e;   // 이메일 등 다른 제약 위반은 그대로 던짐
+        }
+
         log.info("회원가입 완료 - Email: {}", request.getEmail());
     }
 

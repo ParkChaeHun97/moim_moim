@@ -27,6 +27,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -157,5 +158,38 @@ class AuthServiceTest {
             verify(tokenRepository).deleteRefreshToken(email);
             verify(tokenRepository).addToBlacklist(eq(accessToken), anyLong());
         }
+    }
+
+    @Test
+    @DisplayName("이미 사용 중인 이메일로 가입하면 DUPLICATE_EMAIL 예외가 발생하고 저장되지 않는다")
+    void register_fail_duplicateEmail() {
+        // given
+        RegisterRequest request = RegisterRequest.builder()
+                .email("test@test.com").password("password123").nickname("테스터").build();
+        given(memberRepository.existsByEmail("test@test.com")).willReturn(true);
+
+        // when & then
+        assertThatThrownBy(() -> authService.register(request))
+                .isInstanceOf(CustomException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.DUPLICATE_EMAIL);
+
+        verify(memberRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("이미 사용 중인 닉네임(대소문자 무시)으로 가입하면 DUPLICATE_NICKNAME 예외가 발생하고 저장되지 않는다")
+    void register_fail_duplicateNickname() {
+        // given
+        RegisterRequest request = RegisterRequest.builder()
+                .email("new@test.com").password("password123").nickname("Tester").build();
+        given(memberRepository.existsByEmail("new@test.com")).willReturn(false);
+        given(memberRepository.existsByNicknameIgnoreCase("Tester")).willReturn(true);
+
+        // when & then
+        assertThatThrownBy(() -> authService.register(request))
+                .isInstanceOf(CustomException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.DUPLICATE_NICKNAME);
+
+        verify(memberRepository, never()).save(any());
     }
 }
