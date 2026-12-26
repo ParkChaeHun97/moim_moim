@@ -11,6 +11,7 @@ public enum ErrorCode {
     MEMBER_NOT_FOUND(404, "MEMBER_001", "회원을 찾을 수 없습니다."),
     REGION_NOT_FOUND(404, "MEMBER_002", "존재하지 않는 지역입니다."),
     DUPLICATE_EMAIL(409, "MEMBER_003", "이미 사용 중인 이메일입니다."),
+    DUPLICATE_NICKNAME(409, "MEMBER_004", "이미 사용 중인 닉네임입니다."),
 
     // Auth
     INVALID_CREDENTIALS(401, "AUTH_001", "이메일 또는 비밀번호가 올바르지 않습니다."),

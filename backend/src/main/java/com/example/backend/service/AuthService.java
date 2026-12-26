@@ -53,6 +53,10 @@ public class AuthService {
             throw new CustomException(ErrorCode.DUPLICATE_EMAIL);
         }
 
+        if(memberRepository.existsByNicknameIgnoreCase(request.getNickname())) {
+            throw new CustomException(ErrorCode.DUPLICATE_NICKNAME);
+        }
+
         Region region = regionRepository.findById(request.getRegionId())
                 .orElseThrow(() -> new CustomException(ErrorCode.REGION_NOT_FOUND));
         Member member = Member.createNewMember(request, passwordEncoder.encode(request.getPassword()), region);
