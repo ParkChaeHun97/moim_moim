@@ -15,7 +15,7 @@
 
 - 클라이언트 요청은 Nginx가 받아 정적 파일은 직접 서빙하고, `/api/**` 요청은 Spring Boot로 프록시합니다.
 - GitHub Actions가 빌드(React 정적 파일, Spring Boot jar)부터 배포까지 CI/CD를 담당합니다.
-- Spring Boot는 MySQL(영속 데이터)과 Redis(캐시)에 연결됩니다.
+- Spring Boot는 MySQL(영속 데이터)과 Redis(리프레시 토큰 저장, 로그아웃 토큰 블랙리스트)에 연결됩니다.
 
 ---
 
@@ -23,7 +23,7 @@
 
 ### **Backend**
 - **Framework**: Java 17, Spring Boot 3.4.x
-- **Database**: MySQL 8.0, Redis (Ranking & Cache)
+- **Database**: MySQL 8.0, Redis (리프레시 토큰 저장 · 로그아웃 블랙리스트)
 - **ORM**: Spring Data JPA
 - **Security**: Spring Security, **JWT** (Stateless 인증)
 - **Communication**: **SSE (Server-Sent Events)**
@@ -71,11 +71,15 @@ com.example.backend/
 - `JwtAuthenticationFilter`를 통해 무상태(Stateless) 기반의 보안을 구축했습니다.
 - 회원가입, 로그인, 로그아웃 전반의 인증 프로세스를 처리합니다.
 
+### 4. 회원 정보 정합성과 보안
+- 닉네임은 공백 없이 한글·영문·숫자 2~10자, 대소문자 구분 없이 중복 불가로 검증하고, 서비스 검사와 DB unique 제약(`uk_member_nickname`)을 함께 두어 동시 가입에서도 중복을 막습니다.
+- 응답 DTO에서 불필요한 개인정보(이메일)를 제거하고, 참가 취소·상태 변경 시 소유권과 허용 상태를 서버에서 검증합니다.
+
 ---
 
 ## 💡 Trouble Shooting
 
-문제 발견 → 원인 분석 → 조치 → 검증, 순서로 정리했습니다. 대표적인 3가지만 아래에 남기고, 나머지 5가지(참여 신청 거절 알림 누락, SSE 재연결 로직 부재, 쿠키 SameSite 정리, 참가 취소 기능 개발 중 겪은 3가지 실수)는 [docs/troubleshooting.md](./docs/troubleshooting.md)에 정리했습니다. 상세 성능 분석은 [docs/analysis.md](./docs/analysis.md)에 있습니다.
+문제 발견 → 원인 분석 → 조치 → 검증, 순서로 정리했습니다. 대표적인 3가지만 아래에 남기고, 나머지(참여 신청 거절 알림 누락, SSE 재연결, 쿠키 SameSite, 응답 데이터 노출 정리, 참가 취소 소유권 검증, 닉네임 중복과 동시 가입 등)는 [docs/troubleshooting.md](./docs/troubleshooting.md)에 정리했습니다. 상세 성능 분석은 [docs/analysis.md](./docs/analysis.md)에 있습니다.
 
 ### 1. N+1 쿼리 문제 해결
 - **문제**: Hibernate Statistics로 확인한 결과, 모임 목록 조회 시 연관 엔티티마다 쿼리가 추가로 발생하며 게시글 40건 기준 총 **42회**의 쿼리가 나가는 것을 확인
@@ -91,7 +95,7 @@ com.example.backend/
 ### 3. SSE 알림 전송 실패가 참여 승인 트랜잭션을 롤백시키던 문제
 - **문제**: 알림 전송(`SseService.send()`)이 끊긴 연결(`IOException`)에서 예외를 던지고 있었고, 이 예외가 참가 신청/승인 처리의 `@Transactional` 메서드까지 그대로 전파되어 알림 전송 실패만으로 핵심 비즈니스 로직 자체가 롤백되는 구조였음. 이미 운영 중이던 코드에서, ADR 문서와 실제 코드를 대조 검증하던 중 발견
 - **조치**: 알림 전송 실패 시 예외를 던지지 않고 로그만 남기도록 구조 변경 (best-effort)
-- **결과**: 끊긴 SSE 연결이 있어도 트랜잭션은 정상 커밋되고 알림도 함께 저장됨을 통합 테스트로 검증. 전체 테스트 스위트는 현재 총 **102개**, 100% 통과 유지
+- **결과**: 끊긴 SSE 연결이 있어도 트랜잭션은 정상 커밋되고 알림도 함께 저장됨을 통합 테스트로 검증. 전체 테스트 스위트는 현재 총 **112개**, 100% 통과 유지
 
 ---
 
@@ -107,6 +111,7 @@ com.example.backend/
 
 - [x] N+1 쿼리 문제 해결 (fetch join)
 - [x] 동시성 제어 (PESSIMISTIC_WRITE 락 + 데드락 방지)
+- [x] 닉네임 중복 방지 (서비스 검사 + DB unique + 동시 가입 테스트)
 - [ ] **Redis**: 조회수 기반 실시간 인기 모임 랭킹 시스템
 - [ ] **viewCount**: 조회수 캐싱 전략 도입
 - [ ] **k6 부하 테스트**: 캐싱 전후 성능 비교
