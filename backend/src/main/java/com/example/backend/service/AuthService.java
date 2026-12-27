@@ -69,6 +69,9 @@ public class AuthService {
             if (msg.contains("uk_member_nickname")) {
                 throw new CustomException(ErrorCode.DUPLICATE_NICKNAME);
             }
+            if (msg.contains("email")) {
+                throw new CustomException(ErrorCode.DUPLICATE_EMAIL);
+            }
             throw e;   // 이메일 등 다른 제약 위반은 그대로 던짐
         }
 

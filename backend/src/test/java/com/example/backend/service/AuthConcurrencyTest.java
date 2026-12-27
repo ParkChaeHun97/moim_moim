@@ -21,11 +21,14 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntFunction;
 
-import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
+import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest
 class AuthConcurrencyTest {
+
+    private static final int THREADS = 10;
 
     @Autowired
     AuthService authService;
@@ -48,35 +51,30 @@ class AuthConcurrencyTest {
 
     @AfterEach
     void tearDown() {
-        memberRepository.deleteAll();   // H2라 안전, member를 먼저 지웁니다
+        memberRepository.deleteAll();   // H2라 안전, member를 먼저 지운다
         regionRepository.deleteAll();
     }
 
-    @Test
-    @DisplayName("같은 닉네임으로 동시에 가입하면 한 명만 성공하고 나머지는 DUPLICATE_NICKNAME이다")
-    void register_concurrent_sameNickname() throws Exception {
-        int threads = 10;
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
-        CountDownLatch ready = new CountDownLatch(threads);
+    private record Result(int success, List<ErrorCode> businessErrors, List<Throwable> unexpected) {
+    }
+
+    /** n번째 스레드가 보낼 요청을 만들어 THREADS개 스레드가 동시에 가입을 시도한다. */
+    private Result registerConcurrently(IntFunction<RegisterRequest> requestFactory) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(THREADS);
+        CountDownLatch ready = new CountDownLatch(THREADS);
         CountDownLatch start = new CountDownLatch(1);
 
         AtomicInteger success = new AtomicInteger();
         List<ErrorCode> businessErrors = Collections.synchronizedList(new ArrayList<>());
         List<Throwable> unexpected = Collections.synchronizedList(new ArrayList<>());
 
-        for (int i = 0; i < threads; i++) {
+        for (int i = 0; i < THREADS; i++) {
             int n = i;
             pool.submit(() -> {
-
-                RegisterRequest request = RegisterRequest.builder()
-                        .email("user" + n + "@test.com")   // 이메일은 모두 다르게
-                        .password("password123")
-                        .nickname("동시닉네임")             // 닉네임은 모두 같게
-                        .regionId(regionId)
-                        .build();
+                RegisterRequest request = requestFactory.apply(n);
                 try {
                     ready.countDown();
-                    start.await();                          // 동시에 출발
+                    start.await();                  // 동시에 출발
                     authService.register(request);
                     success.incrementAndGet();
                 } catch (CustomException e) {
@@ -92,13 +90,37 @@ class AuthConcurrencyTest {
         pool.shutdown();
         pool.awaitTermination(10, TimeUnit.SECONDS);
 
-        System.out.println("success=" + success.get()
-                + ", errors=" + businessErrors
-                + ", unexpected=" + unexpected);
+        return new Result(success.get(), businessErrors, unexpected);
+    }
 
-        assertThat(unexpected).isEmpty();
-        assertThat(success.get()).isEqualTo(1);
-        assertThat(businessErrors).hasSize(9).containsOnly(ErrorCode.DUPLICATE_NICKNAME);
+    private RegisterRequest request(String email, String nickname) {
+        return RegisterRequest.builder()
+                .email(email)
+                .password("password123")
+                .nickname(nickname)
+                .regionId(regionId)
+                .build();
+    }
+
+    @Test
+    @DisplayName("같은 닉네임으로 동시에 가입하면 한 명만 성공하고 나머지는 DUPLICATE_NICKNAME이다")
+    void register_concurrent_sameNickname() throws Exception {
+        Result result = registerConcurrently(n -> request("user" + n + "@test.com", "동시닉네임"));
+
+        assertThat(result.unexpected()).isEmpty();
+        assertThat(result.success()).isEqualTo(1);
+        assertThat(result.businessErrors()).hasSize(THREADS - 1).containsOnly(ErrorCode.DUPLICATE_NICKNAME);
+        assertThat(memberRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("같은 이메일로 동시에 가입하면 한 명만 성공하고 나머지는 DUPLICATE_EMAIL이다")
+    void register_concurrent_sameEmail() throws Exception {
+        Result result = registerConcurrently(n -> request("same@test.com", "동시닉" + n));
+
+        assertThat(result.unexpected()).isEmpty();
+        assertThat(result.success()).isEqualTo(1);
+        assertThat(result.businessErrors()).hasSize(THREADS - 1).containsOnly(ErrorCode.DUPLICATE_EMAIL);
         assertThat(memberRepository.count()).isEqualTo(1);
     }
 }
