@@ -28,9 +28,10 @@ const RegisterForm = () => {
         if (name === 'password') {
             if (!value) error = '비밀번호를 입력해주세요.';
             else if (value.length < 8) error = '8자 이상 입력해주세요.';
-        }
+        } else if (value.length > 64) error = '64자 이하로 입력해주세요.';
         if (name === 'nickname') {
             if (!value) error = '닉네임을 입력해주세요.';
+            else if (!/^[가-힣a-zA-Z0-9]{2,10}$/.test(value)) error = '공백 없이 한글·영문·숫자 2~10자로 입력해주세요.';
         }
         if (name === 'age') {
             if (!value || Number(value) < 1) error = '정확한 나이를 입력해주세요.';
@@ -93,7 +94,7 @@ const RegisterForm = () => {
                 <div className="form-group">
                     <label>이메일</label>
                     <input 
-                        type="email" name="email" placeholder="example@moim.com"
+                        type="email" name="email" placeholder="example@moim.com" maxLength={100}
                         value={formData.email} onChange={handleChange} onBlur={handleBlur}
                         className={errors.email ? 'input-error' : ''}
                     />
@@ -103,7 +104,7 @@ const RegisterForm = () => {
                 <div className="form-group">
                     <label>비밀번호</label>
                     <input 
-                        type="password" name="password" placeholder="8자 이상"
+                        type="password" name="password" placeholder="8자 이상" maxLength={64}
                         value={formData.password} onChange={handleChange} onBlur={handleBlur}
                         className={errors.password ? 'input-error' : ''}
                     />
@@ -114,7 +115,7 @@ const RegisterForm = () => {
                     <div className="form-group flex-2">
                         <label>닉네임</label>
                         <input 
-                            type="text" name="nickname" placeholder="닉네임"
+                            type="text" name="nickname" placeholder="닉네임" maxLength={10}
                             value={formData.nickname} onChange={handleChange} onBlur={handleBlur}
                             className={errors.nickname ? 'input-error' : ''}
                         />
