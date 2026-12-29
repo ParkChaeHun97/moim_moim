@@ -37,6 +37,7 @@ public class MeetingPost extends BaseTimeEntity {
     @Column(nullable = false)
     private int currentParticipants = 1;
 
+    @Builder.Default
     @Column(nullable = false)
     private int viewCount = 0;
 
@@ -136,6 +137,9 @@ public class MeetingPost extends BaseTimeEntity {
 
     // 참여 인원 감소 (수락을 받았을 때 참가 취소시 감소)
     public void removeParticipants() {
+        if (this.currentParticipants <= 0) {
+            throw new IllegalStateException("참여 인원은 0보다 작아질 수 없습니다.");
+        }
         this.currentParticipants--;
     }
 
