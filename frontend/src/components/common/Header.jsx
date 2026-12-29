@@ -171,7 +171,6 @@ const connectSSE = (token) => {
         eventSourceRef.current = null;
       }
       localStorage.removeItem('accessToken');
-      localStorage.removeItem('refreshToken');
       setIsLoggedIn(false);
       setNotifications([]); 
       alert("로그아웃 되었습니다. 👋");
