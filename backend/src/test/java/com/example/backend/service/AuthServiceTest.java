@@ -44,6 +44,8 @@ class AuthServiceTest {
     // RedisTemplate 대신  토큰 레포지토리 인터페이스를 모킹합니다.
     @Mock
     private TokenRepository tokenRepository;
+    @Mock
+    private LoginAttemptService loginAttemptService;
 
     @InjectMocks
     private AuthService authService;
@@ -51,6 +53,8 @@ class AuthServiceTest {
     @Nested
     @DisplayName("로그인 (login)")
     class Login {
+
+        private static final String IP = "1.1.1.1";
 
         @Test
         @DisplayName("성공: 토큰을 반환하고 리프레시 토큰을 저장한다")
@@ -66,10 +70,13 @@ class AuthServiceTest {
             when(passwordEncoder.matches(password, member.getPassword())).thenReturn(true);
             when(jwtTokenProvider.createTokenSet(1L, email, "ROLE_USER")).thenReturn(tokenDto);
 
-            TokenResponseDto result = authService.login(email, password);
+            TokenResponseDto result = authService.login(email, password, IP);
 
             assertThat(result.getAccessToken()).isEqualTo("at");
             verify(tokenRepository).saveRefreshToken(eq(email), any(TokenResponseDto.class));
+
+            verify(loginAttemptService).reset(email, IP);
+            verify(loginAttemptService, never()).recordFailure(any(), any());
         }
 
         @Test
@@ -81,9 +88,12 @@ class AuthServiceTest {
             when(memberRepository.findByEmail(email)).thenReturn(Optional.of(member));
             when(passwordEncoder.matches(anyString(), anyString())).thenReturn(false);
 
-            assertThatThrownBy(() -> authService.login(email, "wrong-password"))
+            assertThatThrownBy(() -> authService.login(email, "wrong-password", IP))
                     .isInstanceOf(CustomException.class)
                     .hasMessageContaining(ErrorCode.INVALID_CREDENTIALS.getMessage());
+
+            verify(loginAttemptService).recordFailure(email, IP);   // 없는 이메일 테스트는 "none@test.com"
+            verify(loginAttemptService, never()).reset(any(), any());
         }
 
         @Test
@@ -91,12 +101,39 @@ class AuthServiceTest {
         void login_fail_unknownEmail_sameErrorAsWrongPassword() {
             when(memberRepository.findByEmail("none@test.com")).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> authService.login("none@test.com", "password123"))
+            assertThatThrownBy(() -> authService.login("none@test.com", "password123", IP))
                     .isInstanceOf(CustomException.class)
                     .hasMessageContaining(ErrorCode.INVALID_CREDENTIALS.getMessage());
 
             verify(tokenRepository, never()).saveRefreshToken(any(), any());
         }
+
+        @Test
+        @DisplayName("실패: 차단 중이면 회원을 조회하지 않고 TOO_MANY_LOGIN_ATTEMPTS 예외가 발생한다")
+        void login_fail_blocked() {
+            doThrow(new CustomException(ErrorCode.TOO_MANY_LOGIN_ATTEMPTS))
+                    .when(loginAttemptService).checkNotBlocked("test@test.com", IP);
+
+            assertThatThrownBy(() -> authService.login("test@test.com", "password123", IP))
+                    .isInstanceOfSatisfying(CustomException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.TOO_MANY_LOGIN_ATTEMPTS));
+
+            verifyNoInteractions(memberRepository);
+        }
+
+        @Test
+        @DisplayName("INVALID_CREDENTIALS가 아닌 예외는 로그인 실패로 세지 않는다")
+        void login_otherCustomException_notCounted() {
+            when(memberRepository.findByEmail("test@test.com"))
+                    .thenThrow(new CustomException(ErrorCode.MEMBER_NOT_FOUND));
+
+            assertThatThrownBy(() -> authService.login("test@test.com", "password123", IP))
+                    .isInstanceOf(CustomException.class);
+
+            verify(loginAttemptService, never()).recordFailure(any(), any());
+        }
+
+
     }
 
     @Nested

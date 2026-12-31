@@ -29,15 +29,26 @@ public class AuthService {
     private final JwtTokenProvider jwtTokenProvider;
     private final PasswordEncoder passwordEncoder;
     private final TokenRepository tokenRepository;
+    private final LoginAttemptService loginAttemptService;
 
     @Transactional
-    public TokenResponseDto login(String email, String password) {
+    public TokenResponseDto login(String email, String password, String ip) {
 
-        Member member = memberRepository.findByEmail(email)
-                .orElseThrow(() -> new CustomException(ErrorCode.INVALID_CREDENTIALS));
+        loginAttemptService.checkNotBlocked(email, ip);
 
+        Member member;
+        try {
+            member = memberRepository.findByEmail(email)
+                    .orElseThrow(() -> new CustomException(ErrorCode.INVALID_CREDENTIALS));
+            member.validatePassword(passwordEncoder, password);
+        } catch (CustomException e) {
+            if (e.getErrorCode() == ErrorCode.INVALID_CREDENTIALS) {
+                loginAttemptService.recordFailure(email, ip);
+            }
+            throw e;
+        }
 
-        member.validatePassword(passwordEncoder, password);
+        loginAttemptService.reset(email, ip);
 
         TokenResponseDto tokenDto = jwtTokenProvider.createTokenSet(
                 member.getId(), email, member.getRole().name());

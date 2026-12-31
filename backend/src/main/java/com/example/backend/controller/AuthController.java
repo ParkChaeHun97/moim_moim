@@ -6,6 +6,7 @@ import com.example.backend.dto.LoginRequest;
 import com.example.backend.dto.RegisterRequest;
 import com.example.backend.dto.TokenResponseDto;
 import com.example.backend.service.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
@@ -34,10 +35,12 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<AccessTokenResponse> login(@RequestBody LoginRequest loginRequest, HttpServletResponse response) {
-        // 1. 서비스에서 토큰 세트(AT, RT) 생성
-        // (실제 구현 시에는 userService 등을 통해 role을 조회해와야 합니다)
-        TokenResponseDto tokenDto = authService.login(loginRequest.getEmail(), loginRequest.getPassword());
+    public ResponseEntity<AccessTokenResponse> login(@RequestBody LoginRequest loginRequest,
+                                                     HttpServletRequest request,
+                                                     HttpServletResponse response) {
+
+        TokenResponseDto tokenDto = authService.login(
+                loginRequest.getEmail(), loginRequest.getPassword(), clientIp(request));
 
         // 2. Refresh Token을 담을 쿠키 생성 (보안 강화)
         // 프론트엔드는 nginx/vite 프록시를 통해 항상 API와 동일 출처로 통신하므로
@@ -56,6 +59,11 @@ public class AuthController {
         // 4. Access Token 정보만 바디에 담아 반환
         // 클라이언트는 이 JSON을 받아 Authorization 헤더에 Bearer로 사용합니다.
         return ResponseEntity.ok(AccessTokenResponse.from(tokenDto));
+    }
+
+    private String clientIp(HttpServletRequest request) {
+        String ip = request.getHeader("X-Real-IP");   // nginx가 덮어써서 넘기는 값
+        return (ip == null || ip.isBlank()) ? request.getRemoteAddr() : ip.trim();
     }
 
     @PostMapping("/reissue")
