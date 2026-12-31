@@ -1,5 +1,7 @@
 package com.example.backend.controller;
 
+import com.example.backend.common.exception.CustomException;
+import com.example.backend.common.exception.ErrorCode;
 import com.example.backend.dto.RegisterRequest;
 import com.example.backend.dto.TokenResponseDto;
 import com.example.backend.service.AuthService;
@@ -18,6 +20,7 @@ import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.util.Map;
 import java.util.stream.Stream;
@@ -65,15 +68,20 @@ class AuthControllerTest {
     }
 
     private ResultActions postLogin() throws Exception {
-        Map<String, String> loginRequest = Map.of(
-                "email", VALID_EMAIL,
-                "password", VALID_PASSWORD
-        );
+        return postLogin(null);
+    }
 
-        return mockMvc.perform(post("/api/auth/login")
+    private ResultActions postLogin(String realIp) throws Exception {
+        Map<String, String> loginRequest = Map.of("email", VALID_EMAIL, "password", VALID_PASSWORD);
+
+        MockHttpServletRequestBuilder builder = post("/api/auth/login")
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(loginRequest)));
+                .content(objectMapper.writeValueAsString(loginRequest));
+        if (realIp != null) {
+            builder.header("X-Real-IP", realIp);
+        }
+        return mockMvc.perform(builder);
     }
 
     private ResultActions postReissue() throws Exception {
@@ -215,7 +223,7 @@ class AuthControllerTest {
         @Test
         @DisplayName("로그인 API 테스트 - 쿠키 설정 및 토큰 반환")
         void login_test() throws Exception {
-            given(authService.login(any(), any())).willReturn(tokens("access-token", "refresh-token"));
+            given(authService.login(any(), any(), any())).willReturn(tokens("access-token", "refresh-token"));
 
             postLogin()
                     .andExpect(status().isOk())
@@ -228,7 +236,7 @@ class AuthControllerTest {
         @Test
         @DisplayName("로그인 성공 시 refreshToken은 body에 없고 HttpOnly, Secure 쿠키로만 전달된다")
         void login_api_success_refreshTokenOnlyInCookie() throws Exception {
-            given(authService.login(any(), any())).willReturn(tokens("access-token", "RT-VALUE"));
+            given(authService.login(any(), any(), any())).willReturn(tokens("access-token", "RT-VALUE"));
 
             postLogin()
                     .andExpect(status().isOk())
@@ -238,6 +246,36 @@ class AuthControllerTest {
                     .andExpect(header().string("Set-Cookie", containsString("HttpOnly")))
                     .andExpect(header().string("Set-Cookie", containsString("Secure")));
         }
+
+        @Test
+        @DisplayName("X-Real-IP 헤더 값을 클라이언트 IP로 서비스에 전달한다")
+        void login_passesRealIp() throws Exception {
+            given(authService.login(any(), any(), any())).willReturn(tokens("at", "rt"));
+
+            postLogin("3.3.3.3").andExpect(status().isOk());
+
+            verify(authService).login(VALID_EMAIL, VALID_PASSWORD, "3.3.3.3");
+        }
+
+        @Test
+        @DisplayName("X-Real-IP 헤더가 없으면 요청의 원격 주소를 IP로 쓴다")
+        void login_noRealIpHeader_usesRemoteAddr() throws Exception {
+            given(authService.login(any(), any(), any())).willReturn(tokens("at", "rt"));
+
+            postLogin().andExpect(status().isOk());
+
+            verify(authService).login(VALID_EMAIL, VALID_PASSWORD, "127.0.0.1");
+        }
+
+        @Test
+        @DisplayName("로그인 시도가 차단되면 429를 반환한다")
+        void login_blocked_returns429() throws Exception {
+            given(authService.login(any(), any(), any()))
+                    .willThrow(new CustomException(ErrorCode.TOO_MANY_LOGIN_ATTEMPTS));
+
+            postLogin().andExpect(status().isTooManyRequests());
+        }
+
     }
 
     // ---------- 토큰 재발급 ----------
