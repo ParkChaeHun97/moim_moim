@@ -18,6 +18,7 @@ public enum ErrorCode {
     INVALID_TOKEN(401, "AUTH_002", "유효하지 않은 토큰입니다."),
     EXPIRED_TOKEN(401, "AUTH_003", "만료된 토큰입니다."),
     FORBIDDEN_ACCESS(403, "AUTH_004", "해당 리소스에 대한 접근 권한이 없습니다."),
+    TOO_MANY_LOGIN_ATTEMPTS(429, "AUTH_005", "로그인 시도가 너무 많습니다. 잠시 후 다시 시도해주세요."),
 
     // Meeting
     MEETING_NOT_FOUND(404, "MEETING_001", "해당 모임을 찾을 수 없습니다."),
