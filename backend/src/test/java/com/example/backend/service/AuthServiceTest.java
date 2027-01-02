@@ -133,6 +133,17 @@ class AuthServiceTest {
             verify(loginAttemptService, never()).recordFailure(any(), any());
         }
 
+        @Test
+        @DisplayName("존재하지 않는 이메일이어도 비밀번호 해시 비교를 수행한다 (응답 시간 차이 방지)")
+        void login_unknownEmail_stillComparesPassword() {
+            when(memberRepository.findByEmail("none@test.com")).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> authService.login("none@test.com", "password123", IP))
+                    .isInstanceOf(CustomException.class);
+
+            verify(passwordEncoder).matches(eq("password123"), any());
+        }
+
 
     }
 
