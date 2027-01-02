@@ -276,6 +276,30 @@ class AuthControllerTest {
             postLogin().andExpect(status().isTooManyRequests());
         }
 
+        static Stream<String> invalidLoginBodies() {
+            return Stream.of(
+                    "{\"password\":\"password123\"}",                       // 이메일 없음
+                    "{\"email\":\"\",\"password\":\"password123\"}",        // 이메일 빈 값
+                    "{\"email\":\"test@test.com\"}",                        // 비밀번호 없음
+                    "{\"email\":\"test@test.com\",\"password\":\"\"}",      // 비밀번호 빈 값
+                    "{\"email\":\"  \",\"password\":\"  \"}"                // 공백뿐
+            );
+        }
+
+        @ParameterizedTest(name = "[{index}] 본문 = {0}")
+        @MethodSource("invalidLoginBodies")
+        @DisplayName("이메일이나 비밀번호가 없거나 비어 있으면 400을 반환하고 서비스를 호출하지 않는다")
+        void login_api_fail_blankFields(String body) throws Exception {
+            mockMvc.perform(post("/api/auth/login")
+                            .with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isBadRequest());
+
+            verifyNoInteractions(authService);
+        }
+
+
     }
 
     // ---------- 토큰 재발급 ----------
