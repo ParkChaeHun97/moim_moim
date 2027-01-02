@@ -78,6 +78,10 @@ public class ParticipationService {
                 .findByIdForUpdate(participationId)
                 .orElseThrow(() -> new CustomException(ErrorCode.PARTICIPATION_NOT_FOUND));
 
+        if (participation.getRole() == ParticipationRole.ORGANIZER) {
+            throw new CustomException(ErrorCode.FORBIDDEN_ACCESS);   // 방장은 모임 참여를 취소할 수 없다
+        }
+
         if(!participation.getMember().getId().equals(memberId)) {
             throw new CustomException(ErrorCode.PARTICIPATION_NOT_FOUND);
         }
@@ -164,6 +168,8 @@ public class ParticipationService {
         // 2. MeetingPost 먼저 잠금 (정원 race condition 방지, 데드락 회피를 위한 락 순서)
         MeetingPost post = meetingPostRepository.findByIdForUpdate(meetingPostId)
                 .orElseThrow(() -> new CustomException(ErrorCode.MEETING_NOT_FOUND));
+
+
 
         // 💡 권한 체크: Participation 락을 걸기 전에 fail fast
         if (!post.getCreator().getId().equals(hostId)) {

@@ -9,6 +9,7 @@ import com.example.backend.entity.Member;
 import com.example.backend.entity.Participation;
 import com.example.backend.enums.ParticipationRole;
 import com.example.backend.enums.ParticipationStatus;
+import com.example.backend.enums.Role;
 import com.example.backend.repository.MeetingPostRepository;
 import com.example.backend.repository.MemberRepository;
 import com.example.backend.repository.ParticipationRepository;
@@ -34,8 +35,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class ParticipationServiceTest {
@@ -362,6 +362,31 @@ class ParticipationServiceTest {
             // 2) 예외 후 myParticipation, other 둘 다 status가 APPLIED 그대로인지 확인
             assertThat(myParticipation.getStatus()).isEqualTo(ParticipationStatus.APPLIED);
             assertThat(other.getStatus()).isEqualTo(ParticipationStatus.APPLIED);
+        }
+
+        @Test
+        @DisplayName("방장(ORGANIZER)은 자신의 참여를 취소할 수 없다")
+        void cancelParticipation_organizer_forbidden() {
+            Member host = Member.builder()
+                    .id(1L).email("host@test.com").password("encoded").role(Role.ROLE_USER).build();
+            MeetingPost post = mock(MeetingPost.class);
+            Participation organizer = Participation.builder()
+                    .member(host).meetingPost(post)
+                    .role(ParticipationRole.ORGANIZER)
+                    .status(ParticipationStatus.ACCEPTED)
+                    .joinReason("모임 개설자 자동 등록")
+                    .build();
+
+            given(participationRepository.findMeetingPostIdById(10L)).willReturn(Optional.of(100L));
+            given(meetingPostRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
+            given(participationRepository.findByIdForUpdate(10L)).willReturn(Optional.of(organizer));
+
+            assertThatThrownBy(() -> participationService.cancelParticipation(10L, 1L))
+                    .isInstanceOfSatisfying(CustomException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.FORBIDDEN_ACCESS)); // 개설자를 강퇴하면 에러가 나야한다.
+
+            assertThat(organizer.getStatus()).isEqualTo(ParticipationStatus.ACCEPTED); // 상태는 ACCEPTED야 한다.
+            verify(post, never()).removeParticipants();
         }
 
     }
