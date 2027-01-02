@@ -10,6 +10,7 @@ import com.example.backend.entity.Region;
 import com.example.backend.repository.MemberRepository;
 import com.example.backend.repository.RegionRepository;
 import com.example.backend.repository.TokenRepository;
+import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -31,16 +32,33 @@ public class AuthService {
     private final TokenRepository tokenRepository;
     private final LoginAttemptService loginAttemptService;
 
+    private String dummyPasswordHash;
+
+    @PostConstruct
+    void initDummyPasswordHash() {
+        // 실제 회원 해시와 같은 인코더·같은 비용으로 만들어야 응답 시간이 맞는다
+        this.dummyPasswordHash = passwordEncoder.encode("dummy-password-for-timing");
+    }
+
+    private Member authenticate(String email, String password) {
+        Member member = memberRepository.findByEmail(email).orElse(null);
+        if (member == null) {
+            passwordEncoder.matches(password, dummyPasswordHash);   // 시간 맞추기용, 결과는 무시
+            throw new CustomException(ErrorCode.INVALID_CREDENTIALS);
+        }
+        member.validatePassword(passwordEncoder, password);
+        return member;
+    }
+
+
     @Transactional
     public TokenResponseDto login(String email, String password, String ip) {
 
         loginAttemptService.checkNotBlocked(email, ip);
-
         Member member;
+
         try {
-            member = memberRepository.findByEmail(email)
-                    .orElseThrow(() -> new CustomException(ErrorCode.INVALID_CREDENTIALS));
-            member.validatePassword(passwordEncoder, password);
+            member = authenticate(email, password);
         } catch (CustomException e) {
             if (e.getErrorCode() == ErrorCode.INVALID_CREDENTIALS) {
                 loginAttemptService.recordFailure(email, ip);
