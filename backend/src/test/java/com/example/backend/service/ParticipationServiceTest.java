@@ -80,7 +80,7 @@ class ParticipationServiceTest {
             given(participationRepository.existsByMemberIdAndMeetingPostId(any(), any())).willReturn(false);
 
             // save 시 DB가 채워주는 ID를 흉내내어 응답 매핑을 검증한다
-            given(participationRepository.save(any(Participation.class))).willAnswer(invocation -> {
+            given(participationRepository.saveAndFlush(any(Participation.class))).willAnswer(invocation -> {
                 Participation participation = invocation.getArgument(0);
                 ReflectionTestUtils.setField(participation, "id", 500L);
                 return participation;
@@ -92,7 +92,7 @@ class ParticipationServiceTest {
             // then
             assertThat(participationId).isNotNull();
             assertThat(participationId).isEqualTo(500L);
-            verify(participationRepository).save(any());
+            verify(participationRepository).saveAndFlush(any());
         }
 
         @Test

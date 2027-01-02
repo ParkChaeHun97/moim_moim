@@ -14,6 +14,7 @@ import com.example.backend.repository.MemberRepository;
 import com.example.backend.repository.ParticipationRepository;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,7 +37,7 @@ public class ParticipationService {
      * */
     @Transactional
     public Long applyForMeeting(ParticipationRequestDto requestDto, Long memberId) {
-        // 1. 엔티티 존재 여부 확인
+
         MeetingPost meetingPost = meetingPostRepository.findById(requestDto.getMeetingPostId())
                 .orElseThrow(() -> new CustomException(ErrorCode.MEETING_NOT_FOUND));
 
@@ -48,7 +49,15 @@ public class ParticipationService {
 
         // 3. 참여 정보 생성 및 저장
         Participation participation = Participation.createApplication(member, meetingPost, requestDto.getJoinReason());
-        participationRepository.save(participation);
+        try {
+            participationRepository.saveAndFlush(participation);
+        } catch (DataIntegrityViolationException e) {
+            String msg = String.valueOf(e.getMostSpecificCause().getMessage()).toLowerCase();
+            if (msg.contains("uk_participation_member_meeting")) {
+                throw new CustomException(ErrorCode.ALREADY_PARTICIPATED);
+            }
+            throw e;
+        }
 
         // 3. 🔔 모임장(Host)에게 알림 생성
         notificationService.createNotification(

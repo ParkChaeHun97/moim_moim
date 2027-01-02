@@ -10,9 +10,13 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-@Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
+@Entity
+@Table(name = "participation",
+        uniqueConstraints = @UniqueConstraint(
+                name = "uk_participation_member_meeting",
+                columnNames = {"member_id", "meeting_post_id"}))
 public class Participation extends BaseTimeEntity {
 
     @Id
