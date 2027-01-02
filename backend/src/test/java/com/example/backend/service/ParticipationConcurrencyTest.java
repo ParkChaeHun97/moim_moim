@@ -2,6 +2,7 @@ package com.example.backend.service;
 
 import com.example.backend.common.exception.CustomException;
 import com.example.backend.common.exception.ErrorCode;
+import com.example.backend.dto.ParticipationRequestDto;
 import com.example.backend.entity.Category;
 import com.example.backend.entity.MeetingPost;
 import com.example.backend.entity.Member;
@@ -14,6 +15,7 @@ import com.example.backend.repository.CategoryRepository;
 import com.example.backend.repository.MeetingPostRepository;
 import com.example.backend.repository.MemberRepository;
 import com.example.backend.repository.ParticipationRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -28,6 +30,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -58,6 +61,9 @@ class ParticipationConcurrencyTest {
     private MemberRepository memberRepository;
     @Autowired
     private CategoryRepository categoryRepository;
+
+    @Autowired
+    private ObjectMapper objectMapper;
 
     // 알림 발송은 이 테스트의 검증 대상이 아니고, 동시 요청 시 부수 효과(SSE 등)로 흔들리는 것을 막기 위해 목킹
     @MockitoBean
@@ -339,6 +345,70 @@ class ParticipationConcurrencyTest {
 
 
         assertThat(finalPost.getCurrentParticipants()).isEqualTo(3); // 4 - 1 = 3, 여러 번 안 깎였는지
+    }
+
+    @Test
+    @DisplayName("같은 회원이 같은 모임에 동시에 신청하면 한 건만 성공하고 나머지는 ALREADY_PARTICIPATED이다")
+    void concurrentApply_sameMember_onlyOneSucceeds() throws InterruptedException {
+        Member newcomer = memberRepository.save(Member.builder()
+                .nickname("newcomer")
+                .email("concurrency-newcomer@test.com")
+                .password("encoded_password")
+                .role(Role.ROLE_USER)
+                .status(MemberStatus.ACTIVE)
+                .age(28)
+                .points(0)
+                .level(1)
+                .build());
+        Long newcomerId = newcomer.getId();
+
+        ParticipationRequestDto dto = objectMapper.convertValue(
+                Map.of("meetingPostId", meetingPostId, "joinReason", "같이 해요"),
+                ParticipationRequestDto.class);
+
+        int threadCount = 10;
+        ExecutorService executorService = Executors.newFixedThreadPool(threadCount);
+
+        CountDownLatch readyLatch = new CountDownLatch(threadCount);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(threadCount);
+
+        List<Object> results = Collections.synchronizedList(new ArrayList<>());
+
+        for (int i = 0; i < threadCount; i++) {
+            executorService.submit(() -> {
+                try {
+                    readyLatch.countDown();
+                    startLatch.await();
+                    results.add(participationService.applyForMeeting(dto, newcomerId));
+                } catch (Exception e) {
+                    results.add(e);
+                } finally {
+                    doneLatch.countDown();
+                }
+            });
+        }
+
+        readyLatch.await();
+        startLatch.countDown();
+        boolean finished = doneLatch.await(10, TimeUnit.SECONDS);
+        executorService.shutdown();
+
+        assertThat(finished).isTrue();
+        assertThat(results).hasSize(threadCount);
+
+        long successCount = results.stream().filter(r -> r instanceof Long).count();
+        long alreadyParticipatedCount = results.stream()
+                .filter(r -> r instanceof CustomException)
+                .map(r -> (CustomException) r)
+                .filter(e -> e.getErrorCode() == ErrorCode.ALREADY_PARTICIPATED)
+                .count();
+
+        assertThat(successCount).isEqualTo(1);
+        assertThat(alreadyParticipatedCount).isEqualTo(threadCount - 1);
+
+        // setUp의 기존 참가 6건(승인 4 + 신청 A, B) + 새 회원 1건 = 7건이어야 한다 (중복 row가 있으면 더 많음)
+        assertThat(participationRepository.count()).isEqualTo(7);
     }
 
 
